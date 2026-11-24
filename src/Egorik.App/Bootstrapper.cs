@@ -79,6 +79,9 @@ internal static class Bootstrapper
         services.AddSingleton<IVoiceModelService, VoskVoiceModelService>();
         services.AddSingleton<INeuralVoiceModelService, SherpaNeuralVoiceModelService>();
         services.AddSingleton<IVoiceCommandSource, VoskVoiceCommandSource>();
+        services.AddSingleton<VoiceConfirmation>();
+        services.AddSingleton<ZapretRecoveryPrompt>();
+        services.AddSingleton<ZapretRecoveryServer>();
         services.AddSingleton<WindowsAudioInputDeviceService>();
         services.AddSingleton<IAudioInputDeviceService>(services => services.GetRequiredService<WindowsAudioInputDeviceService>());
         services.AddSingleton<IWaveInputDeviceCatalog>(services => services.GetRequiredService<WindowsAudioInputDeviceService>());

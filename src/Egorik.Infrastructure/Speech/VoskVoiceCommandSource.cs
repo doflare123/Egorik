@@ -12,7 +12,8 @@ public sealed class VoskVoiceCommandSource(
     IVoiceModelService modelService,
     IAssistantSettingsService settings,
     IWaveInputDeviceCatalog inputDevices,
-    ApplicationDataPaths paths) : IVoiceCommandSource, IDisposable
+    ApplicationDataPaths paths,
+    VoiceConfirmation confirmation) : IVoiceCommandSource, IDisposable
 {
     private static readonly TimeSpan CommandWindow = TimeSpan.FromSeconds(8);
     private readonly Lock _syncRoot = new();
@@ -342,6 +343,13 @@ public sealed class VoskVoiceCommandSource(
         }
 
         ActivityChanged?.Invoke(this, new VoiceInputActivityEventArgs(0, normalized));
+
+        if (confirmation.TryAccept(normalized))
+        {
+            Disarm();
+            SetWaitingState();
+            return;
+        }
 
         var now = DateTimeOffset.Now;
 

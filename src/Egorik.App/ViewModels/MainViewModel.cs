@@ -475,6 +475,22 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public void SetVoiceActivityVisible(bool visible) =>
         _voiceActivityDispatcher.SetVisible(visible);
 
+    internal async Task<bool?> AskZapretRecoveryAsync(Egorik.Infrastructure.Speech.ZapretRecoveryPrompt prompt,
+        CancellationToken request, CancellationToken stopping)
+    {
+        if (_isBusy)
+            return null;
+        _isBusy = true;
+        try { return await prompt.AskAsync(request, stopping); }
+        catch (OperationCanceledException) when (request.IsCancellationRequested || stopping.IsCancellationRequested) { return null; }
+        catch (Exception error)
+        {
+            StatusText = $"Не удалось спросить о восстановлении ZapretHub: {error.Message}";
+            return null;
+        }
+        finally { _isBusy = false; }
+    }
+
     public void Dispose()
     {
         _executionCancellation?.Cancel();

@@ -8,6 +8,8 @@ using Egorik.App.Views;
 using Egorik.Core.Configuration;
 using Egorik.Core.Platform;
 using Egorik.Infrastructure.Persistence;
+using Egorik.Infrastructure.Platform;
+using Egorik.Infrastructure.Speech;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Egorik.App;
@@ -20,6 +22,7 @@ public sealed partial class App : Application
     private MainWindow? _mainWindow;
     private TrayIcon? _trayIcon;
     private bool _isExitRequested;
+    private readonly CancellationTokenSource _stopping = new();
 
     public override void Initialize()
     {
@@ -44,8 +47,10 @@ public sealed partial class App : Application
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         desktop.Exit += (_, _) =>
         {
+            _stopping.Cancel();
             _wakeOverlayWindow?.Dispose();
             _services.Dispose();
+            _stopping.Dispose();
         };
 
         Dispatcher.UIThread.Post(() => InitializeDesktopAsync(desktop));
@@ -150,6 +155,17 @@ public sealed partial class App : Application
         }
 
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        var stopping = _stopping.Token;
+        var server = services.GetRequiredService<ZapretRecoveryServer>();
+        var prompt = services.GetRequiredService<ZapretRecoveryPrompt>();
+        _ = Task.Run(() => server.RunAsync(AskOnUiThreadAsync, stopping), stopping);
+
+        async Task<bool?> AskOnUiThreadAsync(CancellationToken token)
+        {
+            Task<bool?> answer = await Dispatcher.UIThread.InvokeAsync(
+                () => viewModel.AskZapretRecoveryAsync(prompt, token, stopping), DispatcherPriority.Normal, token);
+            return await answer.ConfigureAwait(false);
+        }
     }
 
     private async Task ShowStartupErrorAsync(
