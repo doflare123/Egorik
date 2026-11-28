@@ -58,6 +58,9 @@ internal static class Bootstrapper
         services.AddSingleton<IApplicationIntegration, MicrosoftWordApplicationIntegration>();
         services.AddSingleton<IApplicationIntegration, MicrosoftExcelApplicationIntegration>();
         services.AddSingleton<IApplicationActionRegistry, ApplicationActionRegistry>();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IDiscordCallClient, DesktopDiscordCallClient>();
+        services.AddSingleton<DiscordIncomingCalls>();
         services.AddSingleton<IDesktopOverlayWindowService, DesktopOverlayWindowService>();
         services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton<ISystemStartupService, DesktopSystemStartupService>();
@@ -97,6 +100,7 @@ internal static class Bootstrapper
         services.AddSingleton<IAssistantCommand, CalculatorCommand>();
         services.AddSingleton<IAssistantCommand, DateTimeCommand>();
         services.AddSingleton<IAssistantCommand, MediaCommand>();
+        services.AddSingleton<IAssistantCommand, DiscordCallCommand>();
         services.AddSingleton<IAssistantCommand, DeclarativePluginCommand>();
         services.AddSingleton<IAssistantCommand, JavaScriptPluginCommand>();
 

@@ -16,6 +16,7 @@ public sealed class VoiceConfirmationTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         Task<bool> answer = confirmation.WaitAsync(deadline.Token);
         Assert.IsFalse(confirmation.TryAccept("да нет"));
+        Assert.IsFalse(confirmation.TryAccept("ответь на звонок"));
         Assert.IsTrue(confirmation.TryAccept(phrase));
         Assert.AreEqual(expected, await answer);
         Assert.IsFalse(confirmation.TryAccept(phrase));

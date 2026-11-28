@@ -7,13 +7,14 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Egorik.Core/Egorik.Core.csproj" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+    <InternalsVisibleTo Include="Egorik.Core.Tests" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Jint" />
     <PackageReference Include="NAudio" />
     <PackageReference Include="org.k2fsa.sherpa.onnx" />
     <PackageReference Include="SharpCompress" />
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <PackageReference Include="System.Speech" />
     <PackageReference Include="Vosk" />
   </ItemGroup>

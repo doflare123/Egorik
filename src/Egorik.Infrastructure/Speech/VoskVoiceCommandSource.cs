@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Egorik.Core.Applications;
 using Egorik.Core.Configuration;
 using Egorik.Core.Speech;
 using Egorik.Infrastructure.Persistence;
@@ -344,10 +345,20 @@ public sealed class VoskVoiceCommandSource(
 
         ActivityChanged?.Invoke(this, new VoiceInputActivityEventArgs(0, normalized));
 
-        if (confirmation.TryAccept(normalized))
+        if (confirmation.TryAccept(normalized) ||
+            (match.Kind == WakePhraseKind.Command && DiscordCallPhrases.ParseIncomingAnswer(match.Command) is not null &&
+             confirmation.TryAccept(match.Command)))
         {
             Disarm();
             SetWaitingState();
+            return;
+        }
+
+        if (settings.Current.DiscordIncomingCallsEnabled && DiscordCallPhrases.Parse(normalized) is not null)
+        {
+            Disarm();
+            CommandRecognized?.Invoke(this, new VoiceCommandRecognizedEventArgs(normalized));
+            SetWaitingState($"Команда распознана: «{normalized}».");
             return;
         }
 

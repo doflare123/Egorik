@@ -5,8 +5,9 @@ public sealed class VoiceConfirmation
     private readonly Lock _sync = new();
     private TaskCompletionSource<bool>? _pending;
     private CancellationToken _cancellation;
+    private Func<string, bool?>? _parseAlternative;
 
-    public async Task<bool> WaitAsync(CancellationToken cancellationToken)
+    public async Task<bool> WaitAsync(CancellationToken cancellationToken, Func<string, bool?>? parseAlternative = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -16,6 +17,7 @@ public sealed class VoiceConfirmation
                 throw new InvalidOperationException("Голосовое подтверждение уже запрошено.");
             _pending = answer;
             _cancellation = cancellationToken;
+            _parseAlternative = parseAlternative;
         }
 
         try { return await answer.Task.WaitAsync(cancellationToken).ConfigureAwait(false); }
@@ -25,15 +27,25 @@ public sealed class VoiceConfirmation
             {
                 _pending = null;
                 _cancellation = default;
+                _parseAlternative = null;
             }
         }
     }
 
     public bool TryAccept(string normalizedSpeech)
     {
-        if (normalizedSpeech is not ("да" or "нет"))
-            return false;
         lock (_sync)
-            return !_cancellation.IsCancellationRequested && _pending?.TrySetResult(normalizedSpeech == "да") == true;
+        {
+            if (_pending is null || _cancellation.IsCancellationRequested)
+                return false;
+
+            var answer = normalizedSpeech switch
+            {
+                "да" => true,
+                "нет" => false,
+                _ => _parseAlternative?.Invoke(normalizedSpeech)
+            };
+            return answer is bool accepted && _pending.TrySetResult(accepted);
+        }
     }
 }

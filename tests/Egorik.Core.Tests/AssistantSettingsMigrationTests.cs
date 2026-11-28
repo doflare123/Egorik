@@ -34,9 +34,11 @@ public sealed class AssistantSettingsMigrationTests
             Assert.IsFalse(service.Current.DetailedFailureInformation);
             Assert.IsFalse(service.Current.ShortResponses);
             Assert.IsFalse(service.Current.StartWithSystem);
+            Assert.IsFalse(service.Current.DiscordIncomingCallsEnabled);
             service.Current.DetailedFailureInformation = true;
             service.Current.ShortResponses = true;
             service.Current.StartWithSystem = true;
+            service.Current.DiscordIncomingCallsEnabled = true;
             service.Current.AudioInputDeviceId = "{0.0.1.00000000}.{fixed-device-id}";
             service.Current.DefaultWeatherCity = "Москва";
             await service.SaveAsync();
@@ -45,6 +47,7 @@ public sealed class AssistantSettingsMigrationTests
             Assert.IsTrue(service.Current.DetailedFailureInformation);
             Assert.IsTrue(service.Current.ShortResponses);
             Assert.IsTrue(service.Current.StartWithSystem);
+            Assert.IsTrue(service.Current.DiscordIncomingCallsEnabled);
             Assert.AreEqual("{0.0.1.00000000}.{fixed-device-id}", service.Current.AudioInputDeviceId);
             Assert.AreEqual("demo.exe", service.Current.Applications["моё приложение"]);
             Assert.IsEmpty(service.Current.Documents);

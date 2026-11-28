@@ -3,6 +3,7 @@ using System.Text;
 using Avalonia.Threading;
 using Egorik.Core;
 using Egorik.Core.Ai;
+using Egorik.Core.Applications;
 using Egorik.Core.Commands;
 using Egorik.Core.Configuration;
 using Egorik.Core.Scenarios;
@@ -41,6 +42,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private bool _startWithSystem;
     private readonly ISystemStartupService _systemStartup;
     private bool _voiceActivationEnabled;
+    private bool _discordIncomingCallsEnabled;
     private int _selectedTabIndex;
     private bool _isBusy;
     private CancellationTokenSource? _executionCancellation;
@@ -111,6 +113,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _speakResponses = settings.Current.SpeakResponses;
         _shortResponses = settings.Current.ShortResponses;
         _voiceActivationEnabled = settings.Current.VoiceActivationEnabled;
+        _discordIncomingCallsEnabled = settings.Current.DiscordIncomingCallsEnabled;
         _aiEnabled = settings.Current.AiEnabled;
         _aiEndpoint = settings.Current.AiEndpoint;
         _aiModel = settings.Current.AiModel;
@@ -353,6 +356,12 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         set => SetProperty(ref _voiceActivationEnabled, value);
     }
 
+    public bool DiscordIncomingCallsEnabled
+    {
+        get => _discordIncomingCallsEnabled;
+        set => SetProperty(ref _discordIncomingCallsEnabled, value);
+    }
+
     public bool AiEnabled
     {
         get => _aiEnabled;
@@ -490,6 +499,47 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         }
         finally { _isBusy = false; }
     }
+
+    internal async Task<bool> HandleDiscordCallAsync(DiscordIncomingCalls calls, DiscordIncomingCall call,
+        CancellationToken callLifetime, CancellationToken stopping)
+    {
+        if (_isBusy || !calls.CanPrompt)
+        {
+            return false;
+        }
+
+        _isBusy = true;
+        var question = DiscordIncomingCalls.GetQuestion(call);
+        StatusText = $"{question} Скажи «да» или «нет».";
+        try
+        {
+            var result = await Task.Run(() => calls.HandleAsync(call, callLifetime, stopping), callLifetime);
+            StatusText = result switch
+            {
+                DiscordCallResult.Accepted => "Отправил в Discord команду принять звонок.",
+                DiscordCallResult.Declined => "Отправил в Discord команду отклонить звонок.",
+                DiscordCallResult.Unavailable => "Звонок больше недоступен в окне Discord.",
+                _ => "Голосовой ответ на звонок недоступен."
+            };
+        }
+        catch (OperationCanceledException) when (callLifetime.IsCancellationRequested || stopping.IsCancellationRequested)
+        {
+            StatusText = "Ожидание ответа на звонок Discord завершено.";
+        }
+        catch (Exception error)
+        {
+            ShowDiscordCallError(error);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+
+        return true;
+    }
+
+    internal void ShowDiscordCallError(Exception error) =>
+        StatusText = $"Не удалось обработать звонок Discord: {error.Message}";
 
     public void Dispose()
     {
@@ -635,6 +685,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _settings.Current.SpeakResponses = SpeakResponses;
         _settings.Current.ShortResponses = ShortResponses;
         _settings.Current.VoiceActivationEnabled = VoiceActivationEnabled;
+        _settings.Current.DiscordIncomingCallsEnabled = DiscordIncomingCallsEnabled;
         _settings.Current.AudioInputDeviceId = AudioInputSettings.SelectedDeviceId;
         _settings.Current.AiEnabled = AiEnabled;
         _settings.Current.AiEndpoint = AiEndpoint.Trim();

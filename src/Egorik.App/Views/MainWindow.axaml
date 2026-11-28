@@ -262,6 +262,10 @@
                   <CheckBox
                       Content="Голосовая активация"
                       IsChecked="{Binding VoiceActivationEnabled}" />
+                  <CheckBox Content="Отвечать голосом на звонки Discord"
+                            IsChecked="{Binding DiscordIncomingCallsEnabled}" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap"
+                             Text="Нужны голосовая активация и озвучивание ответов. Чтобы убрать мелодию, выключи звук «Входящий звонок» в уведомлениях Discord." />
                   <TextBlock Classes="muted" Text="Микрофон" />
                   <ComboBox
                       HorizontalAlignment="Stretch"

@@ -5,6 +5,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Egorik.App.ViewModels;
 using Egorik.App.Views;
+using Egorik.Core.Applications;
 using Egorik.Core.Configuration;
 using Egorik.Core.Platform;
 using Egorik.Infrastructure.Persistence;
@@ -159,12 +160,36 @@ public sealed partial class App : Application
         var server = services.GetRequiredService<ZapretRecoveryServer>();
         var prompt = services.GetRequiredService<ZapretRecoveryPrompt>();
         _ = Task.Run(() => server.RunAsync(AskOnUiThreadAsync, stopping), stopping);
+        var discordCalls = services.GetRequiredService<DiscordIncomingCalls>();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await discordCalls.RunAsync(HandleDiscordCallOnUiThreadAsync, stopping);
+            }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+            {
+                // Приложение завершает работу.
+            }
+            catch (Exception error)
+            {
+                Dispatcher.UIThread.Post(() => viewModel.ShowDiscordCallError(error));
+            }
+        }, stopping);
 
         async Task<bool?> AskOnUiThreadAsync(CancellationToken token)
         {
             Task<bool?> answer = await Dispatcher.UIThread.InvokeAsync(
                 () => viewModel.AskZapretRecoveryAsync(prompt, token, stopping), DispatcherPriority.Normal, token);
             return await answer.ConfigureAwait(false);
+        }
+
+        async Task<bool> HandleDiscordCallOnUiThreadAsync(DiscordIncomingCall call, CancellationToken token)
+        {
+            Task<bool> handling = await Dispatcher.UIThread.InvokeAsync(
+                () => viewModel.HandleDiscordCallAsync(discordCalls, call, token, stopping),
+                DispatcherPriority.Normal, token);
+            return await handling.ConfigureAwait(false);
         }
     }
 

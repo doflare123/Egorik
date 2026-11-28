@@ -57,6 +57,7 @@ public static class CommandHelpCatalog
         "calculator.evaluate" => "сколько будет 2 + 2",
         "system.datetime" => "который час; какая сегодня дата",
         "media.control" => "пауза; следующий трек",
+        "discord.call.respond" => "ответь на звонок; сбрось звонок; заверши звонок",
         "application.action" => "включи мою волну; открой библиотеку Steam",
         _ => string.Empty
     };

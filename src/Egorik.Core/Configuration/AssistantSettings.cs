@@ -16,6 +16,8 @@ public sealed class AssistantSettings
 
     public bool VoiceActivationEnabled { get; set; }
 
+    public bool DiscordIncomingCallsEnabled { get; set; }
+
     public string AudioInputDeviceId { get; set; } = string.Empty;
 
     public string SearchProvider { get; set; } = "Yandex";
