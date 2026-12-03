@@ -16,11 +16,15 @@ public sealed partial class DesktopYandexMusicWindowService(IInstalledApplicatio
             return null;
         }
 
-        return await Task.Run(() => TryShowWindow(cancellationToken), cancellationToken);
+        return await Task.Run(() =>
+        {
+            var (isRunning, window) = FindWindow(cancellationToken);
+            return isRunning ? ShowWindow(window) : null;
+        }, cancellationToken);
     }
 
     [SupportedOSPlatform("windows")]
-    private LaunchResult? TryShowWindow(CancellationToken cancellationToken)
+    private (bool IsRunning, nint Window) FindWindow(CancellationToken cancellationToken)
     {
         var executable = applicationLocator.FindExecutable(DesktopYandexMusicController.ExecutableName);
         var processIds = new HashSet<uint>();
@@ -48,7 +52,7 @@ public sealed partial class DesktopYandexMusicWindowService(IInstalledApplicatio
 
         if (processIds.Count == 0)
         {
-            return null;
+            return (false, 0);
         }
 
         nint window = 0;
@@ -68,6 +72,12 @@ public sealed partial class DesktopYandexMusicWindowService(IInstalledApplicatio
         }, 0);
 
         cancellationToken.ThrowIfCancellationRequested();
+        return (true, window);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static LaunchResult ShowWindow(nint window)
+    {
         if (window == 0)
         {
             return new LaunchResult(false,

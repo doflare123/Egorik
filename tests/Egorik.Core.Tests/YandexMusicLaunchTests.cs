@@ -36,7 +36,7 @@ public sealed class YandexMusicLaunchTests
     }
 
     [TestMethod]
-    public async Task SearchAndWaveUseProtocolInsteadOfExecutableArguments()
+    public async Task SearchUsesProtocolInsteadOfExecutableArguments()
     {
         var launcher = new RecordingLauncher();
         var window = new WindowService();
@@ -45,15 +45,39 @@ public sealed class YandexMusicLaunchTests
         const string query = "  Трек &text=другой \" --flag  ";
 
         await controller.SearchAsync(query, cancellation.Token);
-        await controller.StartMyWaveAsync(cancellation.Token);
-
-        CollectionAssert.AreEqual(new[]
-        {
-            "yandexmusic://search?text=" + Uri.EscapeDataString(query.Trim()),
-            "yandexmusic://play-vibe/"
-        }, launcher.Targets);
+        CollectionAssert.AreEqual(
+            new[] { "yandexmusic://search?text=" + Uri.EscapeDataString(query.Trim()) }, launcher.Targets);
         Assert.AreEqual(cancellation.Token, launcher.LastToken);
         Assert.AreEqual(0, window.Calls);
+        Assert.IsEmpty(window.WaveWaits);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task StartMyWaveInRunningApplicationUsesItsWindow(bool accessible)
+    {
+        var launcher = new RecordingLauncher();
+        var window = new WindowService { RunningWaveResult = new LaunchResult(accessible, "Результат из окна") };
+        var controller = CreateController(launcher, window);
+
+        Assert.AreSame(window.RunningWaveResult, await controller.StartMyWaveAsync());
+        CollectionAssert.AreEqual(new[] { false }, window.WaveWaits);
+        Assert.IsEmpty(launcher.Targets);
+    }
+
+    [TestMethod]
+    public async Task StartMyWaveLaunchesInstalledExecutableAndWaitsForItsWindow()
+    {
+        var launcher = new RecordingLauncher();
+        var window = new WindowService { StartedWaveResult = new LaunchResult(true, "Моя волна запущена.") };
+        var controller = CreateController(launcher, window);
+        using var cancellation = new CancellationTokenSource();
+
+        Assert.AreSame(window.StartedWaveResult, await controller.StartMyWaveAsync(cancellation.Token));
+        CollectionAssert.AreEqual(new[] { Locator.Executable }, launcher.Targets);
+        CollectionAssert.AreEqual(new[] { false, true }, window.WaveWaits);
+        Assert.AreEqual(cancellation.Token, window.WaveToken);
     }
 
     [TestMethod]
@@ -88,6 +112,7 @@ public sealed class YandexMusicLaunchTests
             async () => await controller.StartMyWaveAsync(cancellation.Token));
 
         Assert.AreEqual(0, window.Calls);
+        Assert.IsEmpty(window.WaveWaits);
         Assert.IsEmpty(launcher.Targets);
     }
 
@@ -111,6 +136,14 @@ public sealed class YandexMusicLaunchTests
     {
         public LaunchResult? Result { get; init; }
 
+        public LaunchResult? RunningWaveResult { get; init; }
+
+        public LaunchResult? StartedWaveResult { get; init; }
+
+        public List<bool> WaveWaits { get; } = [];
+
+        public CancellationToken WaveToken { get; private set; }
+
         public int Calls { get; private set; }
 
         public ValueTask<LaunchResult?> TryShowAsync(CancellationToken cancellationToken = default)
@@ -118,6 +151,16 @@ public sealed class YandexMusicLaunchTests
             cancellationToken.ThrowIfCancellationRequested();
             Calls++;
             return ValueTask.FromResult(Result);
+        }
+
+        public ValueTask<LaunchResult?> TryStartMyWaveAsync(
+            bool waitForStartup,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            WaveWaits.Add(waitForStartup);
+            WaveToken = cancellationToken;
+            return ValueTask.FromResult(waitForStartup ? StartedWaveResult : RunningWaveResult);
         }
     }
 

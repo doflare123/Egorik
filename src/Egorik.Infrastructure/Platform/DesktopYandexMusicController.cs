@@ -35,9 +35,24 @@ public sealed class DesktopYandexMusicController(
             cancellationToken);
     }
 
-    public ValueTask<LaunchResult> StartMyWaveAsync(
-        CancellationToken cancellationToken = default) =>
-        LaunchAsync("yandexmusic://play-vibe/", cancellationToken);
+    public async ValueTask<LaunchResult> StartMyWaveAsync(
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (await windowService.TryStartMyWaveAsync(waitForStartup: false, cancellationToken) is { } running)
+        {
+            return running;
+        }
+
+        var launch = await OpenAsync(cancellationToken);
+        if (!launch.IsSuccess)
+        {
+            return launch;
+        }
+
+        return await windowService.TryStartMyWaveAsync(waitForStartup: true, cancellationToken) ??
+            new LaunchResult(false, "Не удалось открыть окно Яндекс Музыки для запуска Моей волны.");
+    }
 
     public async ValueTask<LaunchResult> ExecuteAsync(
         YandexMusicAction action,
@@ -79,15 +94,9 @@ public sealed class DesktopYandexMusicController(
                     "Яндекс Музыка запущена, но ещё не зарегистрировала медиасессию. Включи любой трек и повтори команду.");
             }
 
-            var executed = await ExecuteSessionActionAsync(session, action);
-            cancellationToken.ThrowIfCancellationRequested();
-            return executed
-                ? new LaunchResult(true, "Команда выполнена именно в приложении Яндекс Музыка.")
-                : new LaunchResult(false, "Яндекс Музыка отклонила медиакоманду.");
+            return await WindowsYandexMusicPlayback.ExecuteAsync(session, action, cancellationToken);
         }
-        catch (Exception exception) when (
-            exception is UnauthorizedAccessException or InvalidOperationException or
-                System.Runtime.InteropServices.COMException)
+        catch (Exception exception) when (WindowsYandexMusicPlayback.IsSessionError(exception))
         {
             return new LaunchResult(
                 false,
@@ -131,26 +140,9 @@ public sealed class DesktopYandexMusicController(
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+        var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return manager.GetSessions().FirstOrDefault(session =>
-            IsYandexMusicSession(session.SourceAppUserModelId));
+            WindowsYandexMusicPlayback.IsYandexMusicSession(session.SourceAppUserModelId));
     }
-
-    private static bool IsYandexMusicSession(string sourceAppUserModelId) =>
-        sourceAppUserModelId.Contains("YandexMusic", StringComparison.OrdinalIgnoreCase) ||
-        sourceAppUserModelId.Contains("Яндекс Музыка", StringComparison.OrdinalIgnoreCase);
-
-    [SupportedOSPlatform("windows10.0.17763")]
-    private static async Task<bool> ExecuteSessionActionAsync(
-        GlobalSystemMediaTransportControlsSession session,
-        YandexMusicAction action) =>
-        action switch
-        {
-            YandexMusicAction.PlayPause => await session.TryTogglePlayPauseAsync(),
-            YandexMusicAction.Next => await session.TrySkipNextAsync(),
-            YandexMusicAction.Previous => await session.TrySkipPreviousAsync(),
-            YandexMusicAction.Stop => await session.TryStopAsync(),
-            _ => false
-        };
 }

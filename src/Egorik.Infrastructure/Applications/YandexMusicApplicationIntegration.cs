@@ -42,7 +42,7 @@ public sealed class YandexMusicApplicationIntegration(
     private static readonly ApplicationActionDescriptor StartMyWaveAction = new(
         "start_my_wave",
         "Включить Мою волну",
-        "Запускает Мою волну через проверенный deeplink desktop-приложения Яндекс Музыка.",
+        "Запускает Мою волну через элементы управления приложения Яндекс Музыка.",
         [],
         IsAvailableToAi: true);
 
@@ -75,7 +75,7 @@ public sealed class YandexMusicApplicationIntegration(
             new ApplicationActionDescriptor(
                 "stop",
                 "Остановить воспроизведение",
-                "Останавливает медиасессию приложения Яндекс Музыка.",
+                "Ставит Яндекс Музыку на паузу с возможностью продолжить текущий трек.",
                 [],
                 IsAvailableToAi: true),
             new ApplicationActionDescriptor("volume_up", "Музыку громче",
@@ -113,7 +113,7 @@ public sealed class YandexMusicApplicationIntegration(
         {
             result = await controller.SearchAsync(query.Trim(), cancellationToken);
         }
-        else if (request.ActionId == StartMyWaveAction.Id)
+        else if (request.ActionId == StartMyWaveAction.Id && request.Arguments.Count == 0)
         {
             result = await controller.StartMyWaveAsync(cancellationToken);
         }

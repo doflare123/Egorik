@@ -6,7 +6,23 @@ namespace Egorik.Infrastructure.Platform;
 
 public sealed partial class DesktopMediaControlService : IMediaControlService
 {
-    public ValueTask<LaunchResult> ExecuteAsync(
+    private readonly Func<YandexMusicAction, CancellationToken, ValueTask<LaunchResult?>> _tryYandexMusicPlayback;
+    private readonly Action<MediaAction> _sendMediaKey;
+
+    public DesktopMediaControlService()
+        : this(TryYandexMusicPlaybackAsync, SendWindowsMediaKey)
+    {
+    }
+
+    internal DesktopMediaControlService(
+        Func<YandexMusicAction, CancellationToken, ValueTask<LaunchResult?>> tryYandexMusicPlayback,
+        Action<MediaAction> sendMediaKey)
+    {
+        _tryYandexMusicPlayback = tryYandexMusicPlayback;
+        _sendMediaKey = sendMediaKey;
+    }
+
+    public async ValueTask<LaunchResult> ExecuteAsync(
         MediaAction action,
         CancellationToken cancellationToken = default)
     {
@@ -14,16 +30,37 @@ public sealed partial class DesktopMediaControlService : IMediaControlService
 
         if (!OperatingSystem.IsWindows())
         {
-            return ValueTask.FromResult(new LaunchResult(
+            return new LaunchResult(
                 false,
-                "Управление медиа для этой операционной системы ещё не подключено."));
+                "Управление медиа для этой операционной системы ещё не подключено.");
         }
 
-        SendWindowsMediaKey(action);
-        return ValueTask.FromResult(new LaunchResult(true, "Медиа-команда выполнена."));
+        YandexMusicAction? playbackAction = action switch
+        {
+            MediaAction.PlayPause => YandexMusicAction.PlayPause,
+            MediaAction.Next => YandexMusicAction.Next,
+            MediaAction.Previous => YandexMusicAction.Previous,
+            MediaAction.Stop => YandexMusicAction.Stop,
+            _ => null
+        };
+        if (playbackAction is { } yandexAction &&
+            await _tryYandexMusicPlayback(yandexAction, cancellationToken) is { } result)
+        {
+            return result;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        _sendMediaKey(action);
+        return new LaunchResult(true, "Медиа-команда выполнена.");
     }
 
-    [SupportedOSPlatform("windows")]
+    private static ValueTask<LaunchResult?> TryYandexMusicPlaybackAsync(
+        YandexMusicAction action,
+        CancellationToken cancellationToken) =>
+        OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)
+            ? WindowsYandexMusicPlayback.TryExecuteCurrentAsync(action, cancellationToken)
+            : ValueTask.FromResult<LaunchResult?>(null);
+
     private static void SendWindowsMediaKey(MediaAction action)
     {
         const uint keyUp = 0x0002;
