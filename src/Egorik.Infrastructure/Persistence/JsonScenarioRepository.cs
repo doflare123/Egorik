@@ -1,10 +1,13 @@
 using System.Text.Json;
+using Egorik.Core.Commands.Voice;
 using Egorik.Core.Scenarios;
 
 namespace Egorik.Infrastructure.Persistence;
 
-public sealed class JsonScenarioRepository(ApplicationDataPaths paths) : IScenarioRepository
+public sealed class JsonScenarioRepository(ApplicationDataPaths paths) : IScenarioRepository, IVoiceChangeSource
 {
+    public event Action? Changed;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -44,5 +47,6 @@ public sealed class JsonScenarioRepository(ApplicationDataPaths paths) : IScenar
         }
 
         File.Move(temporaryFile, paths.ScenariosFile, true);
+        Changed?.Invoke();
     }
 }

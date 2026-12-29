@@ -81,6 +81,12 @@ public interface IVoiceCommandSource : IAsyncDisposable
 
 public interface IVoiceModelService
 {
+    string DisplayName { get; }
+
+    int DownloadMegabytes { get; }
+
+    bool LogsTranscripts => false;
+
     bool IsInstalled { get; }
 
     string ModelDirectory { get; }

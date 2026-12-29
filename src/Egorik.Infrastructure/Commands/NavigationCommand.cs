@@ -1,8 +1,9 @@
 using Egorik.Core.Commands;
+using Egorik.Core.Commands.Voice;
 
 namespace Egorik.Infrastructure.Commands;
 
-public sealed class NavigationCommand : IAssistantCommand
+public sealed class NavigationCommand : IAssistantCommand, IVoiceDefinitionProvider
 {
     private static readonly IReadOnlyDictionary<string, ClientAction> Destinations =
         new Dictionary<string, ClientAction>(StringComparer.Ordinal)
@@ -12,6 +13,11 @@ public sealed class NavigationCommand : IAssistantCommand
             ["открой сценарии"] = ClientAction.OpenScenarios,
             ["покажи сценарии"] = ClientAction.OpenScenarios
         };
+
+    public IEnumerable<VoiceBinding> GetVoiceDefinitions() =>
+        Destinations.GroupBy(pair => pair.Value).Select(group => VoiceBinding.Fixed(this,
+            group.Key == ClientAction.OpenSettings ? "navigation.settings" : "navigation.scenarios",
+            group.Select(pair => pair.Key), CommandMatch.Create(0.99, ("destination", group.Key.ToString()))));
 
     public CommandDescriptor Descriptor { get; } = new(
         "client.navigate",

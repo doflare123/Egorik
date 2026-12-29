@@ -2,13 +2,31 @@ using System.Text.RegularExpressions;
 using Egorik.Core.Commands;
 using Egorik.Core.Configuration;
 using Egorik.Core.Platform;
+using Egorik.Core.Commands.Voice;
 
 namespace Egorik.Infrastructure.Commands;
 
 public sealed partial class OpenSiteCommand(
     IAssistantSettingsService settings,
-    IWebBrowserService browser) : IAssistantCommand
+    IWebBrowserService browser) : IAssistantCommand, IVoiceDefinitionProvider
 {
+    internal static readonly string[] Prefixes = ["открой сайт", "перейди на сайт", "открой"];
+
+    public IEnumerable<VoiceBinding> GetVoiceDefinitions()
+    {
+        var current = settings.Current;
+        current.EnsureVoiceIds();
+        var keys = current.Sites.Keys.Where(VoiceCatalogSnapshot.IsSpoken)
+            .ToDictionary(key => current.SiteIds[key], key => key);
+        var dictionary = new VoiceDictionary("builtin/sites",
+            [.. keys.Select(pair => new VoiceEntry(pair.Key, pair.Value, []))]);
+        yield return new VoiceBinding(new("builtin", Descriptor.Id, [.. Prefixes],
+            new("site", "entity", dictionary.Id)), this,
+            id => id is not null && keys.TryGetValue(id, out var key) &&
+                settings.Current.SiteIds.GetValueOrDefault(key) == id && settings.Current.Sites.ContainsKey(key)
+                ? CommandMatch.Create(0.93, ("site", key)) : null, dictionary);
+    }
+
     public CommandDescriptor Descriptor { get; } = new(
         "website.open",
         "Открыть сайт",
@@ -18,11 +36,7 @@ public sealed partial class OpenSiteCommand(
         string normalizedText,
         CancellationToken cancellationToken = default)
     {
-        var explicitTarget = CommandText.AfterPrefix(
-            normalizedText,
-            "открой сайт",
-            "перейди на сайт",
-            "открой");
+        var explicitTarget = CommandText.AfterPrefix(normalizedText, Prefixes);
 
         if (explicitTarget is null || explicitTarget.Length == 0)
         {

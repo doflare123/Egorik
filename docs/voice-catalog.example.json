@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "revision": "321826ab04c74a89bd24d393fffa118e",
+  "dictionaries": [
+    {
+      "id": "builtin/applications",
+      "entries": [
+        {
+          "id": "ac5a574b29fc48c8a05d59490d56e0a1",
+          "name": "блокнот",
+          "aliases": [
+            "записная книжка"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "egorik.dota2.hero-picker/heroes",
+      "entries": [
+        {
+          "id": "axe",
+          "name": "Axe",
+          "aliases": [
+            "акс",
+            "акса",
+            "топор"
+          ]
+        },
+        {
+          "id": "crystal_maiden",
+          "name": "Crystal Maiden",
+          "aliases": [
+            "кристал мейден",
+            "цм",
+            "цмка",
+            "кристалка"
+          ]
+        },
+        {
+          "id": "pudge",
+          "name": "Pudge",
+          "aliases": [
+            "пудж",
+            "пуджа",
+            "мясник",
+            "бутчер"
+          ]
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "source": "builtin",
+      "id": "media.play_pause",
+      "phrases": [
+        "пауза",
+        "поставь на паузу",
+        "продолжи",
+        "продолжить"
+      ]
+    },
+    {
+      "source": "builtin",
+      "id": "media.next",
+      "phrases": [
+        "следующий трек",
+        "следующая песня"
+      ]
+    },
+    {
+      "source": "builtin",
+      "id": "application.open",
+      "phrases": [
+        "открой",
+        "запусти"
+      ],
+      "argument": {
+        "name": "application",
+        "type": "entity",
+        "dictionaryId": "builtin/applications"
+      }
+    },
+    {
+      "source": "scenario",
+      "id": "1ded581b-142c-44ba-9de6-1715e284d43f",
+      "phrases": [
+        "доброе утро",
+        "начни день"
+      ]
+    },
+    {
+      "source": "egorik.dota2.hero-picker",
+      "id": "hero.pick",
+      "phrases": [
+        "пикни героя",
+        "выбери героя",
+        "возьми героя",
+        "запикай героя",
+        "пик героя",
+        "пикни",
+        "выбери",
+        "возьми",
+        "запикай"
+      ],
+      "argument": {
+        "name": "hero",
+        "type": "entity",
+        "dictionaryId": "egorik.dota2.hero-picker/heroes"
+      }
+    }
+  ]
+}

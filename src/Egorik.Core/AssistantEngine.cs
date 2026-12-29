@@ -1,6 +1,7 @@
 using Egorik.Core.Ai;
 using Egorik.Core.Commands;
 using Egorik.Core.Configuration;
+using Egorik.Core.Commands.Voice;
 using Egorik.Core.Scenarios;
 
 namespace Egorik.Core;
@@ -10,10 +11,28 @@ public sealed class AssistantEngine(
     IScenarioRepository scenarioRepository,
     IAssistantSettingsService settingsService,
     IAiPlanner aiPlanner,
-    IAiToolExecutor aiToolExecutor)
+    IAiToolExecutor aiToolExecutor,
+    IVoiceCatalogService? voiceCatalog = null,
+    VoiceDiagnostics? diagnostics = null)
 {
     private const int MaximumScenarioDepth = 3;
     private const int MaximumScenarioCommands = 20;
+
+    public IEnumerable<VoiceBinding> VoiceBindings => voiceCatalog?.PublishedBindings ?? [];
+
+    public async ValueTask RefreshVoiceCatalogAsync(CancellationToken cancellationToken = default)
+    {
+        if (voiceCatalog is null) return;
+        try
+        {
+            await voiceCatalog.GetSnapshotAsync(cancellationToken);
+        }
+        catch (InvalidDataException)
+        {
+            voiceCatalog.Invalidate();
+            System.Diagnostics.Trace.TraceWarning("Голосовой каталог отклонён. Проверьте определения команд и сценариев.");
+        }
+    }
 
     public IReadOnlyList<CommandDescriptor> AvailableCommands => commandRouter.AvailableCommands;
 
@@ -60,6 +79,26 @@ public sealed class AssistantEngine(
             return routed;
         }
 
+        if (await MatchAlternativeAsync(normalized, cancellationToken) is { } alternative)
+        {
+            if (alternative.Binding.Handler is { } handler)
+            {
+                return await handler.ExecuteAsync(context, alternative.Match, cancellationToken);
+            }
+
+            if (depth < MaximumScenarioDepth &&
+                await TryExecuteScenarioAsync(normalized, depth, cancellationToken, alternative.Binding.Command.Id) is { } result)
+            {
+                return result;
+            }
+        }
+
+        if (depth == 0 && diagnostics is not null)
+        {
+            await diagnostics.InspectAsync(normalized, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
         if (aiPlanner.IsConfigured)
         {
             try
@@ -90,15 +129,31 @@ public sealed class AssistantEngine(
             "Я пока не знаю такую команду. Напиши «что ты умеешь», чтобы увидеть доступные возможности.");
     }
 
+    private async ValueTask<VoiceMatch?> MatchAlternativeAsync(string text, CancellationToken cancellationToken)
+    {
+        if (voiceCatalog is null) return null;
+        try
+        {
+            return await voiceCatalog.MatchAlternativeAsync(text, cancellationToken);
+        }
+        catch (InvalidDataException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Дополнительные фразы отключены из-за ошибки голосового каталога.");
+            return null;
+        }
+    }
+
     private async ValueTask<CommandResult?> TryExecuteScenarioAsync(
         string normalizedText,
         int depth,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? scenarioId = null)
     {
         var scenarios = await scenarioRepository.GetAllAsync(cancellationToken);
         var scenario = scenarios.FirstOrDefault(candidate =>
             candidate.Enabled &&
-            TextNormalizer.Normalize(candidate.Trigger) == normalizedText);
+            (scenarioId is null ? TextNormalizer.Normalize(candidate.Trigger) == normalizedText
+                : candidate.Id.ToString() == scenarioId && !string.IsNullOrWhiteSpace(candidate.Trigger)));
 
         if (scenario is null)
         {

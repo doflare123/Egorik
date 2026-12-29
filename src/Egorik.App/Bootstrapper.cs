@@ -3,6 +3,7 @@ using Egorik.Core;
 using Egorik.Core.Ai;
 using Egorik.Core.Applications;
 using Egorik.Core.Commands;
+using Egorik.Core.Commands.Voice;
 using Egorik.Core.Configuration;
 using Egorik.Core.Platform;
 using Egorik.Core.Plugins;
@@ -79,9 +80,25 @@ internal static class Bootstrapper
         services.AddSingleton<IAiTool, AssistantReplyAiTool>();
         services.AddSingleton<IAiTool, WeatherAiTool>();
         services.AddSingleton<IAiToolExecutor, AiToolExecutor>();
-        services.AddSingleton<IVoiceModelService, VoskVoiceModelService>();
+        var args = Environment.GetCommandLineArgs();
+        if (args.Contains("--compare-asr", StringComparer.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<VoskVoiceModelService>();
+            services.AddSingleton<TinyAsrVoiceModelService>();
+            services.AddSingleton<ILocalVoiceModel, ComparisonVoiceModelService>();
+        }
+        else if (args.Contains("--tinyasr", StringComparer.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<ILocalVoiceModel, TinyAsrVoiceModelService>();
+        }
+        else
+        {
+            services.AddSingleton<ILocalVoiceModel, VoskVoiceModelService>();
+        }
+
+        services.AddSingleton<IVoiceModelService>(provider => provider.GetRequiredService<ILocalVoiceModel>());
         services.AddSingleton<INeuralVoiceModelService, SherpaNeuralVoiceModelService>();
-        services.AddSingleton<IVoiceCommandSource, VoskVoiceCommandSource>();
+        services.AddSingleton<IVoiceCommandSource, LocalVoiceCommandSource>();
         services.AddSingleton<VoiceConfirmation>();
         services.AddSingleton<ZapretRecoveryPrompt>();
         services.AddSingleton<ZapretRecoveryServer>();
@@ -104,6 +121,9 @@ internal static class Bootstrapper
         services.AddSingleton<IAssistantCommand, DeclarativePluginCommand>();
         services.AddSingleton<IAssistantCommand, JavaScriptPluginCommand>();
 
+        services.AddSingleton<IVoiceCatalogService>(provider => new VoiceCatalogService(
+            provider.GetServices<IAssistantCommand>().OfType<IVoiceDefinitionProvider>(),
+            provider.GetRequiredService<IAssistantSettingsService>(), provider.GetRequiredService<IScenarioRepository>()));
         services.AddSingleton<ICommandRouter, CommandRouter>();
         services.AddSingleton<AssistantEngine>();
 

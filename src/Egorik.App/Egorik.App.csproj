@@ -23,4 +23,7 @@
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
   </ItemGroup>
+  <ItemGroup Condition="Exists('../../artifacts/tinyasr-win-x64/tinyasr.dll')">
+    <Content Include="../../artifacts/tinyasr-win-x64/*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+  </ItemGroup>
 </Project>

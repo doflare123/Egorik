@@ -15,6 +15,7 @@
     <ProjectReference Include="../../src/Egorik.Infrastructure/Egorik.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="../../docs/voice-catalog.example.json" Link="voice-catalog.example.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../plugins/**/*">
       <Link>plugins/%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

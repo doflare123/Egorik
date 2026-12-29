@@ -6,8 +6,12 @@ namespace Egorik.Infrastructure.Speech;
 
 public sealed class VoskVoiceModelService(
     ApplicationDataPaths paths,
-    HttpClient httpClient) : IVoiceModelService
+    HttpClient httpClient) : ILocalVoiceModel
 {
+    public string DisplayName => "Vosk";
+    public int DownloadMegabytes => 45;
+    ILocalDecoder ILocalVoiceModel.Open() => new VoskDecoder(ModelDirectory);
+
     private const string ModelName = "vosk-model-small-ru-0.22";
     private static readonly Uri ModelUri =
         new("https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip");

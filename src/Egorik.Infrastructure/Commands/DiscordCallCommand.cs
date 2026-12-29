@@ -1,10 +1,22 @@
 using Egorik.Core.Applications;
 using Egorik.Core.Commands;
+using Egorik.Core.Commands.Voice;
 
 namespace Egorik.Infrastructure.Commands;
 
-public sealed class DiscordCallCommand(IDiscordCallClient client) : IAssistantCommand
+public sealed class DiscordCallCommand(IDiscordCallClient client) : IAssistantCommand, IVoiceDefinitionProvider
 {
+    public IEnumerable<VoiceBinding> GetVoiceDefinitions() =>
+        DiscordCallPhrases.Actions.GroupBy(pair => pair.Value).Select(group => VoiceBinding.Fixed(this,
+            group.Key switch
+            {
+                DiscordCallAction.AcceptIncoming => "discord.accept",
+                DiscordCallAction.DeclineIncoming => "discord.decline",
+                DiscordCallAction.HangUp => "discord.hang_up",
+                DiscordCallAction.DismissOrHangUp => "discord.dismiss_or_hang_up",
+                _ => throw new InvalidOperationException()
+            }, group.Select(pair => pair.Key), CommandMatch.Create(1, ("action", group.Key.ToString()))));
+
     public CommandDescriptor Descriptor { get; } = new(
         "discord.call.respond", "Звонки Discord", "Принять или отклонить входящий звонок, завершить текущий разговор.", CommandRisk.Medium);
 

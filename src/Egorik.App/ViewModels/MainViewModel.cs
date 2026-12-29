@@ -138,7 +138,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _isVoiceModelInstalled = voiceModelService.IsInstalled;
         _voiceStatusText = voiceModelService.IsInstalled
             ? "Русская модель установлена. Подключаю микрофон…"
-            : "Русская модель Vosk не загружена.";
+            : $"Русская модель {voiceModelService.DisplayName} не загружена.";
         _isNeuralVoiceInstalled = neuralVoiceModelService.IsInstalled;
         _neuralVoiceStatusText = neuralVoiceModelService.IsInstalled
             ? $"Активен: {speechSynthesizer.VoiceName}."
@@ -211,8 +211,12 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
     public string PluginsDirectory => _pluginCatalog.UserPluginsDirectory;
 
+    public bool LogsTranscripts => _voiceModelService.LogsTranscripts;
+
     public string VoiceModelButtonText =>
-        IsVoiceModelInstalled ? "Модель установлена" : "Загрузить модель · 45 МБ";
+        IsVoiceModelInstalled
+            ? $"Установлено · {_voiceModelService.DisplayName}"
+            : $"Загрузить {_voiceModelService.DisplayName} · {_voiceModelService.DownloadMegabytes} МБ";
 
     public string NeuralVoiceButtonText =>
         IsNeuralVoiceInstalled ? "Нейроголос установлен" : "Загрузить нейроголос · 81 МБ";
@@ -348,7 +352,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public bool IsSystemStartupSupported => _systemStartup.IsSupported;
 
     public IReadOnlyList<CommandHelpEntry> CommandCatalog => CommandHelpCatalog.Build(
-        _engine.AvailableCommands, _pluginCatalog.Plugins, _settings.Current);
+        _engine.AvailableCommands, _pluginCatalog.Plugins, _settings.Current, _engine.VoiceBindings);
 
     public bool VoiceActivationEnabled
     {
@@ -465,6 +469,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
     public async Task InitializeAsync()
     {
+        await _engine.RefreshVoiceCatalogAsync();
+        RaisePropertyChanged(nameof(CommandCatalog));
         await AudioInputSettings.RefreshAsync();
         var scenarios = await _scenarioRepository.GetAllAsync();
         Scenarios.Clear();
@@ -712,6 +718,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             }
         }
         await _settings.SaveAsync();
+        await _engine.RefreshVoiceCatalogAsync();
 
         RaisePropertyChanged(nameof(CommandCatalog));
         var pluginResult = await ApplyPluginActivationsAsync();
@@ -804,6 +811,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
                 VoiceActivationEnabled = true;
                 _settings.Current.VoiceActivationEnabled = true;
                 await _settings.SaveAsync();
+                await _engine.RefreshVoiceCatalogAsync();
                 await _voiceCommandSource.StartAsync();
             }
         }
@@ -1033,6 +1041,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
         all.Add(scenario);
         await _scenarioRepository.SaveAsync(all);
+        await _engine.RefreshVoiceCatalogAsync();
+        RaisePropertyChanged(nameof(CommandCatalog));
         Scenarios.Add(new ScenarioItemViewModel(scenario));
 
         ScenarioName = string.Empty;
@@ -1054,6 +1064,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             .ToList();
 
         await _scenarioRepository.SaveAsync(all);
+        await _engine.RefreshVoiceCatalogAsync();
+        RaisePropertyChanged(nameof(CommandCatalog));
         Scenarios.Remove(selected);
         SelectedScenario = null;
         StatusText = $"Сценарий «{selected.Name}» удалён.";

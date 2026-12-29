@@ -35,6 +35,12 @@ public sealed class AssistantSettingsMigrationTests
             Assert.IsFalse(service.Current.ShortResponses);
             Assert.IsFalse(service.Current.StartWithSystem);
             Assert.IsFalse(service.Current.DiscordIncomingCallsEnabled);
+            var appId = service.Current.ApplicationIds["моё приложение"];
+            var siteId = service.Current.SiteIds["мой сайт"];
+            await service.LoadAsync();
+            Assert.AreEqual(appId, service.Current.ApplicationIds["моё приложение"]);
+            service.Current.VoicePhrases.Add(new("builtin", "media.next", "дальше"));
+            service.Current.VoiceAliases.Add(new("builtin/sites", siteId, "портал"));
             service.Current.DetailedFailureInformation = true;
             service.Current.ShortResponses = true;
             service.Current.StartWithSystem = true;
@@ -50,6 +56,13 @@ public sealed class AssistantSettingsMigrationTests
             Assert.IsTrue(service.Current.DiscordIncomingCallsEnabled);
             Assert.AreEqual("{0.0.1.00000000}.{fixed-device-id}", service.Current.AudioInputDeviceId);
             Assert.AreEqual("demo.exe", service.Current.Applications["моё приложение"]);
+            Assert.AreEqual(siteId, service.Current.SiteIds["мой сайт"]);
+            Assert.IsTrue(service.Current.VoicePhrases.Remove(new("builtin", "media.next", "дальше")));
+            Assert.IsTrue(service.Current.VoiceAliases.Remove(new("builtin/sites", siteId, "портал")));
+            await service.SaveAsync();
+            await service.LoadAsync();
+            Assert.IsEmpty(service.Current.VoicePhrases);
+            Assert.IsEmpty(service.Current.VoiceAliases);
             Assert.IsEmpty(service.Current.Documents);
             Assert.IsEmpty(service.Current.EnabledPlugins);
             Assert.IsEmpty(service.Current.TrustedPluginFingerprints);

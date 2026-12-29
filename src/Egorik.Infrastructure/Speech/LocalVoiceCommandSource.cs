@@ -1,16 +1,14 @@
 using System.Diagnostics;
-using System.Text.Json;
 using Egorik.Core.Applications;
 using Egorik.Core.Configuration;
 using Egorik.Core.Speech;
 using Egorik.Infrastructure.Persistence;
 using NAudio.Wave;
-using Vosk;
 
 namespace Egorik.Infrastructure.Speech;
 
-public sealed class VoskVoiceCommandSource(
-    IVoiceModelService modelService,
+public sealed class LocalVoiceCommandSource(
+    ILocalVoiceModel modelService,
     IAssistantSettingsService settings,
     IWaveInputDeviceCatalog inputDevices,
     ApplicationDataPaths paths,
@@ -22,8 +20,7 @@ public sealed class VoskVoiceCommandSource(
     private readonly VoiceSuppression _suppression = new();
     private readonly RecognitionStreamBudget _streamBudget = new();
     private WaveInEvent? _waveInput;
-    private Model? _model;
-    private VoskRecognizer? _recognizer;
+    private ILocalDecoder? _recognizer;
     private DateTimeOffset _armedUntil;
     private DateTimeOffset _lastActivityPublishedAt;
     private string _lastPartialText = string.Empty;
@@ -86,23 +83,16 @@ public sealed class VoskVoiceCommandSource(
             {
                 var selectedDevice = WaveInputDeviceSelector.Select(requestedDeviceId, inputDevices.GetWaveDevices(cancellationToken));
 
-                Vosk.Vosk.SetLogLevel(-1);
-                if (_model is null)
-                {
-                    _model = new Model(modelService.ModelDirectory);
-                }
-
                 if (_recognizer is null)
                 {
-                    _recognizer = new VoskRecognizer(_model, 16000);
-                    _recognizer.SetWords(false);
-                    _streamBudget.Reset();
+                    _recognizer = modelService.Open();
                 }
                 else
                 {
                     _recognizer.Reset();
                 }
 
+                _streamBudget.Reset();
                 _hasReceivedAudio = false;
                 _phraseBuffer.Reset();
                 _lastPartialText = string.Empty;
@@ -117,7 +107,7 @@ public sealed class VoskVoiceCommandSource(
                     DeviceNumber = selectedDevice.DeviceNumber,
                     WaveFormat = new WaveFormat(16000, 16, 1),
                     BufferMilliseconds = 80,
-                    NumberOfBuffers = 4
+                    NumberOfBuffers = modelService.LogsTranscripts ? 12 : 4
                 };
                 _waveInput.DataAvailable += OnDataAvailable;
                 _waveInput.RecordingStopped += OnRecordingStopped;
@@ -152,6 +142,16 @@ public sealed class VoskVoiceCommandSource(
             ++_armVersion;
             _phraseBuffer.Reset();
             DisposeWaveInput();
+            try
+            {
+                _recognizer?.Pause();
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                WriteDiagnostic($"Ошибка записи журнала сравнения: {error.Message}");
+                SetState(VoiceInputState.Error, "Не удалось записать журнал сравнения речи.");
+                return ValueTask.CompletedTask;
+            }
         }
 
         ActivityChanged?.Invoke(this, new VoiceInputActivityEventArgs(0, string.Empty));
@@ -248,11 +248,11 @@ public sealed class VoskVoiceCommandSource(
                     SetWaitingState();
                 }
 
-                var phraseFinalized = _recognizer.AcceptWaveform(eventArgs.Buffer, eventArgs.BytesRecorded);
-                var recognizedText = phraseFinalized
-                    ? ReadText(_recognizer.Result(), "text") ?? string.Empty
-                    : ReadText(_recognizer.PartialResult(), "partial") ?? string.Empty;
-                if (_suppression.Observe(recognizedText, Stopwatch.GetElapsedTime(0)))
+                var (finalText, hypothesis) = _recognizer.Push(eventArgs.Buffer, eventArgs.BytesRecorded);
+                var phraseFinalized = finalText is not null && hypothesis.Length == 0;
+                var now = Stopwatch.GetElapsedTime(0);
+                if ((finalText is not null && _suppression.Observe(finalText, now)) ||
+                    _suppression.Observe(hypothesis, now))
                 {
                     Disarm();
                     _phraseBuffer.Reset();
@@ -262,9 +262,8 @@ public sealed class VoskVoiceCommandSource(
                     return;
                 }
 
-                if (phraseFinalized)
+                if (finalText is not null)
                 {
-                    var finalText = recognizedText;
                     if (_phraseBuffer.HasFinalizedText &&
                         WakePhraseParser.Parse(finalText, settings.Current.AssistantName).Kind != WakePhraseKind.NotAddressed)
                     {
@@ -277,23 +276,14 @@ public sealed class VoskVoiceCommandSource(
                         Stopwatch.GetElapsedTime(0));
                     _lastPartialText = string.Empty;
                 }
-                else
-                {
-                    partialText = recognizedText;
-                    _phraseBuffer.UpdatePartial(partialText, Stopwatch.GetElapsedTime(0));
-                }
 
+                _phraseBuffer.UpdatePartial(hypothesis, now);
                 partialText = _phraseBuffer.PreviewText;
                 phrase = _phraseBuffer.TakeReadyPhrase(Stopwatch.GetElapsedTime(0));
                 var reset = _streamBudget.Advance(eventArgs.BytesRecorded, phraseFinalized);
                 if (reset != RecognitionStreamReset.None)
                 {
-                    // Reuse the loaded model, but release all native decoder/frontend history.
-                    // Reset() alone keeps that history in Vosk.
-                    _recognizer.Dispose();
-                    _recognizer = null;
-                    _recognizer = new VoskRecognizer(_model!, 16000);
-                    _recognizer.SetWords(false);
+                    _recognizer.Reset();
                     if (reset == RecognitionStreamReset.AbandonOverlongPhrase)
                     {
                         abandonedPhrase = partialText.Length > 0 || State == VoiceInputState.ListeningForCommand;
@@ -306,8 +296,10 @@ public sealed class VoskVoiceCommandSource(
             }
             catch (Exception exception)
             {
+                DisposeRecognitionObjects();
                 SetState(VoiceInputState.Error, $"Ошибка распознавания: {exception.Message}");
                 WriteDiagnostic($"Ошибка распознавания: {exception}");
+                return;
             }
         }
 
@@ -495,14 +487,6 @@ public sealed class VoskVoiceCommandSource(
             string.IsNullOrWhiteSpace(prefix) ? waiting : $"{prefix} {waiting}");
     }
 
-    private static string? ReadText(string json, string propertyName)
-    {
-        using var document = JsonDocument.Parse(json);
-        return document.RootElement.TryGetProperty(propertyName, out var text)
-            ? text.GetString()
-            : null;
-    }
-
     private static double CalculateLevel(byte[] buffer, int bytesRecorded)
     {
         if (bytesRecorded < 2)
@@ -556,11 +540,13 @@ public sealed class VoskVoiceCommandSource(
             {
                 _recognizer?.Dispose();
             }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                WriteDiagnostic($"Ошибка завершения записи журнала сравнения: {error.Message}");
+            }
             finally
             {
-                _model?.Dispose();
                 _recognizer = null;
-                _model = null;
                 _hasReceivedAudio = false;
                 _phraseBuffer.Reset();
                 _streamBudget.Reset();

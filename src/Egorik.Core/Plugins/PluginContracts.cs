@@ -1,4 +1,5 @@
 using Egorik.Core.Commands;
+using Egorik.Core.Commands.Voice;
 
 namespace Egorik.Core.Plugins;
 
@@ -13,7 +14,13 @@ public sealed record PluginManifest(
     string? EntryPoint = null,
     IReadOnlyList<string>? DataFiles = null,
     string Description = "",
-    IReadOnlyList<string>? Examples = null);
+    IReadOnlyList<string>? Examples = null,
+    PluginVoice? Voice = null);
+
+public sealed record PluginVoice(int SchemaVersion, IReadOnlyList<PluginVoiceFile> Dictionaries,
+    IReadOnlyList<PluginVoiceAction> Commands);
+public sealed record PluginVoiceFile(string Id, string File);
+public sealed record PluginVoiceAction(string Id, IReadOnlyList<string> Phrases, VoiceArgument Argument, string Capability);
 
 public sealed record PluginCommandManifest(
     string Id,
@@ -32,7 +39,8 @@ public sealed record PluginEntity(
 
 public sealed record LoadedPluginCommand(
     PluginCommandManifest Manifest,
-    IReadOnlyList<PluginEntity> Entities);
+    IReadOnlyList<PluginEntity> Entities,
+    VoiceDictionary? Dictionary = null);
 
 public sealed record LoadedAssistantPlugin(
     PluginManifest Manifest,
@@ -40,7 +48,8 @@ public sealed record LoadedAssistantPlugin(
     IReadOnlyList<LoadedPluginCommand> Commands,
     string Fingerprint,
     string? EntryPointPath = null,
-    IReadOnlyDictionary<string, string>? DataFilePaths = null)
+    IReadOnlyDictionary<string, string>? DataFilePaths = null,
+    IReadOnlyDictionary<string, VoiceDictionary>? VoiceDictionaries = null)
 {
     public bool IsScriptPlugin =>
         string.Equals(Manifest.Kind, "javascript", StringComparison.Ordinal);
@@ -71,6 +80,8 @@ public interface IPluginCapabilityHandler
     string Capability { get; }
 
     CommandRisk Risk { get; }
+
+    bool SupportsCommand(string pluginId, string commandId) => true;
 
     ValueTask<CommandResult> ExecuteAsync(
         PluginCapabilityRequest request,

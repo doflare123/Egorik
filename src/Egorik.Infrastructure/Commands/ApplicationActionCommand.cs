@@ -2,29 +2,24 @@ using Egorik.Core.Applications;
 using Egorik.Core.Commands;
 using Egorik.Core.Configuration;
 using Egorik.Infrastructure.Platform;
+using Egorik.Core.Commands.Voice;
 
 namespace Egorik.Infrastructure.Commands;
 
 public sealed class ApplicationActionCommand(
     IApplicationActionRegistry registry,
     IAssistantSettingsService settings)
-    : IAssistantCommand
+    : IAssistantCommand, IVoiceDefinitionProvider
 {
     private static readonly IReadOnlyDictionary<string, string> YandexMusicActions =
-        new Dictionary<string, string>(StringComparer.Ordinal)
+        new Dictionary<string, string>(MediaCommand.SharedPlayback.ToDictionary(pair => pair.Key,
+            pair => System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(pair.Value.ToString())), StringComparer.Ordinal)
         {
-            ["пауза"] = "play_pause",
-            ["поставь на паузу"] = "play_pause",
-            ["продолжи"] = "play_pause",
-            ["следующий трек"] = "next",
             ["переключи трек"] = "next",
             ["переключи на следующий трек"] = "next",
             ["включи следующий трек"] = "next",
-            ["следующая песня"] = "next",
-            ["предыдущий трек"] = "previous",
             ["переключи на предыдущий трек"] = "previous",
             ["включи предыдущий трек"] = "previous",
-            ["предыдущая песня"] = "previous"
         };
 
     private static readonly string[] StartMyWavePhrases =
@@ -34,6 +29,65 @@ public sealed class ApplicationActionCommand(
         "включи волну",
         "запусти волну"
     ];
+
+    private const string StopPrefix = "останови";
+    private static readonly string[] LibraryPrefixes = ["открой библиотеку в", "открой библиотеку"];
+    private static readonly (string Prefix, string Suffix, string Action)[] VolumePatterns =
+        [
+            ("сделай ", " громче", "volume_up"), ("сделай ", " тише", "volume_down"),
+            ("сделай ", " погромче", "volume_up"), ("сделай ", " потише", "volume_down"),
+            ("", " погромче", "volume_up"), ("", " потише", "volume_down"),
+            ("прибавь громкость ", "", "volume_up"), ("убавь громкость ", "", "volume_down"),
+            ("увеличь громкость ", "", "volume_up"), ("уменьши громкость ", "", "volume_down"),
+            ("выключи звук в ", "", "mute"), ("включи звук в ", "", "unmute"),
+            ("сделай громче в ", "", "volume_up"), ("сделай тише в ", "", "volume_down")
+        ];
+
+    public IEnumerable<VoiceBinding> GetVoiceDefinitions()
+    {
+        foreach (var app in registry.AvailableApplications)
+        {
+            var aliases = ApplicationAliases(app.Id).Where(VoiceCatalogSnapshot.IsSpoken).Distinct().ToArray();
+            foreach (var action in app.Actions.Where(a => a.Risk == CommandRisk.Low && a.Parameters.Count == 0))
+            {
+                var phrases = new List<string>();
+                if (action.Id == "open")
+                {
+                    phrases.AddRange(OpenApplicationCommand.Prefixes.SelectMany(p => aliases.Select(a => $"{p} {a}")));
+                }
+                if (app.Id == "steam" && action.Id == "open_library")
+                {
+                    phrases.AddRange(LibraryPrefixes.SelectMany(p => aliases.Select(a => $"{p} {a}")));
+                }
+                if (app.Id == "yandex_music")
+                {
+                    var verbs = YandexMusicActions.Where(pair => pair.Value == action.Id).Select(pair => pair.Key);
+                    if (action.Id == "start_my_wave")
+                    {
+                        phrases.AddRange(StartMyWavePhrases);
+                        verbs = StartMyWavePhrases;
+                    }
+                    phrases.AddRange(verbs.SelectMany(v => aliases.Select(a => $"{v} в {a}")));
+                    if (action.Id == "stop")
+                    {
+                        phrases.AddRange(aliases.Select(a => $"{StopPrefix} {a}"));
+                    }
+                    foreach (var pattern in VolumePatterns.Where(p => p.Action == action.Id))
+                    {
+                        phrases.AddRange(aliases.Append("музыка").Select(a => pattern.Prefix + a + pattern.Suffix));
+                    }
+                }
+
+                if (phrases.Count > 0)
+                {
+                    var confidence = action.Id == "open" ? (app.Id == "yandex_music" ? 0.98 : 0.96)
+                        : VolumePatterns.Any(p => p.Action == action.Id) ? 0.995 : 0.99;
+                    yield return VoiceBinding.Fixed(this, $"application.{app.Id}.{action.Id}", phrases.Distinct(),
+                        CommandMatch.Create(confidence, ("application", app.Id), ("action", action.Id)));
+                }
+            }
+        }
+    }
 
     public CommandDescriptor Descriptor { get; } = new(
         "application.action",
@@ -64,8 +118,7 @@ public sealed class ApplicationActionCommand(
 
         var libraryTarget = CommandText.AfterPrefix(
             normalizedText,
-            "открой библиотеку в",
-            "открой библиотеку");
+            LibraryPrefixes);
         if (!string.IsNullOrWhiteSpace(libraryTarget) &&
             MatchesApplicationAlias("steam", libraryTarget))
         {
@@ -125,7 +178,7 @@ public sealed class ApplicationActionCommand(
             return Match("yandex_music", "search", 0.99, ("query", musicQuery));
         }
 
-        var target = CommandText.AfterPrefix(normalizedText, "открой", "запусти");
+        var target = CommandText.AfterPrefix(normalizedText, OpenApplicationCommand.Prefixes);
         if (!string.IsNullOrWhiteSpace(target))
         {
             if (YandexMusicAliases().Any(alias => KnownEntityMatcher.IsMatch(alias, target)))
@@ -244,7 +297,7 @@ public sealed class ApplicationActionCommand(
             }
         }
 
-        var stopTarget = CommandText.AfterPrefix(text, "останови");
+        var stopTarget = CommandText.AfterPrefix(text, StopPrefix);
         if (!string.IsNullOrWhiteSpace(stopTarget) &&
             YandexMusicAliases().Any(alias => KnownEntityMatcher.IsMatch(alias, stopTarget)))
         {
@@ -274,17 +327,7 @@ public sealed class ApplicationActionCommand(
     {
         var aliases = YandexMusicAliases().Append("музыка").ToArray();
         bool IsMusic(string value) => aliases.Any(alias => KnownEntityMatcher.IsMatch(alias, value));
-        (string Prefix, string Suffix, string Action)[] patterns =
-        [
-            ("сделай ", " громче", "volume_up"), ("сделай ", " тише", "volume_down"),
-            ("сделай ", " погромче", "volume_up"), ("сделай ", " потише", "volume_down"),
-            ("", " погромче", "volume_up"), ("", " потише", "volume_down"),
-            ("прибавь громкость ", "", "volume_up"), ("убавь громкость ", "", "volume_down"),
-            ("увеличь громкость ", "", "volume_up"), ("уменьши громкость ", "", "volume_down"),
-            ("выключи звук в ", "", "mute"), ("включи звук в ", "", "unmute"),
-            ("сделай громче в ", "", "volume_up"), ("сделай тише в ", "", "volume_down")
-        ];
-        foreach (var (prefix, suffix, action) in patterns)
+        foreach (var (prefix, suffix, action) in VolumePatterns)
         {
             if (text.StartsWith(prefix, StringComparison.Ordinal) && text.EndsWith(suffix, StringComparison.Ordinal) &&
                 text.Length > prefix.Length + suffix.Length && IsMusic(text[prefix.Length..(text.Length - suffix.Length)]))

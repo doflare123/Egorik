@@ -266,6 +266,8 @@
                             IsChecked="{Binding DiscordIncomingCallsEnabled}" />
                   <TextBlock Classes="muted" TextWrapping="Wrap"
                              Text="Нужны голосовая активация и озвучивание ответов. Чтобы убрать мелодию, выключи звук «Входящий звонок» в уведомлениях Discord." />
+                  <TextBlock IsVisible="{Binding LogsTranscripts}" TextWrapping="Wrap" FontSize="12"
+                             Text="Сравнение Vosk и TinyASR. Команды выполняет Vosk. Текст всей распознанной речи, включая фоновые разговоры, сохраняется локально в %LocalAppData%\Egorik\logs\asr. Звук не сохраняется." />
                   <TextBlock Classes="muted" Text="Микрофон" />
                   <ComboBox
                       HorizontalAlignment="Stretch"

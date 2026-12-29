@@ -1,8 +1,9 @@
 using Egorik.Core.Commands;
+using Egorik.Core.Commands.Voice;
 
 namespace Egorik.Infrastructure.Commands;
 
-public sealed class HelpCommand : IAssistantCommand
+public sealed class HelpCommand : IAssistantCommand, IVoiceDefinitionProvider
 {
     private static readonly string[] Phrases =
     [
@@ -11,6 +12,11 @@ public sealed class HelpCommand : IAssistantCommand
         "список команд",
         "помощь"
     ];
+
+    public IEnumerable<VoiceBinding> GetVoiceDefinitions()
+    {
+        yield return VoiceBinding.Fixed(this, Descriptor.Id, Phrases, CommandMatch.Create(1));
+    }
 
     public CommandDescriptor Descriptor { get; } = new(
         "assistant.help",

@@ -1,12 +1,21 @@
 {
   "id": "egorik.dota2.hero-picker",
   "name": "Пик героя Dota 2",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": "1",
   "kind": "javascript",
   "entryPoint": "plugin.js",
   "description": "Выбирает героя в открытом окне Dota 2 после включения плагина.",
-  "examples": ["пикни Пуджа", "выбери Акса"],
+  "voice": {
+    "schemaVersion": 1,
+    "dictionaries": [{"id": "heroes", "file": "heroes.json"}],
+    "commands": [{
+      "id": "hero.pick",
+      "phrases": ["пикни героя", "выбери героя", "возьми героя", "запикай героя", "пик героя", "пикни", "выбери", "возьми", "запикай"],
+      "argument": {"name": "hero", "type": "entity", "dictionaryId": "heroes"},
+      "capability": "dota2.hero_pick"
+    }]
+  },
   "dataFiles": [
     "heroes.json"
   ],

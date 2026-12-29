@@ -1,21 +1,27 @@
 using Egorik.Core.Commands;
 using Egorik.Core.Platform;
+using Egorik.Core.Commands.Voice;
 
 namespace Egorik.Infrastructure.Commands;
 
-public sealed class MediaCommand(IMediaControlService mediaControl) : IAssistantCommand
+public sealed class MediaCommand(IMediaControlService mediaControl) : IAssistantCommand, IVoiceDefinitionProvider
 {
-    private static readonly IReadOnlyDictionary<string, MediaAction> Actions =
+    internal static readonly IReadOnlyDictionary<string, MediaAction> SharedPlayback =
         new Dictionary<string, MediaAction>(StringComparer.Ordinal)
         {
             ["пауза"] = MediaAction.PlayPause,
             ["поставь на паузу"] = MediaAction.PlayPause,
             ["продолжи"] = MediaAction.PlayPause,
-            ["продолжить"] = MediaAction.PlayPause,
             ["следующий трек"] = MediaAction.Next,
             ["следующая песня"] = MediaAction.Next,
             ["предыдущий трек"] = MediaAction.Previous,
             ["предыдущая песня"] = MediaAction.Previous,
+        };
+
+    private static readonly IReadOnlyDictionary<string, MediaAction> Actions =
+        new Dictionary<string, MediaAction>(SharedPlayback, StringComparer.Ordinal)
+        {
+            ["продолжить"] = MediaAction.PlayPause,
             ["останови музыку"] = MediaAction.Stop,
             ["звук погромче"] = MediaAction.VolumeUp,
             ["сделай громче"] = MediaAction.VolumeUp,
@@ -24,6 +30,11 @@ public sealed class MediaCommand(IMediaControlService mediaControl) : IAssistant
             ["выключи звук"] = MediaAction.Mute,
             ["включи звук"] = MediaAction.Mute
         };
+
+    public IEnumerable<VoiceBinding> GetVoiceDefinitions() =>
+        Actions.GroupBy(pair => pair.Value).Select(group => VoiceBinding.Fixed(this,
+            "media." + System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(group.Key.ToString()),
+            group.Select(pair => pair.Key), CommandMatch.Create(0.97, ("action", group.Key.ToString()))));
 
     public CommandDescriptor Descriptor { get; } = new(
         "media.control",

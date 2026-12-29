@@ -1,13 +1,20 @@
 using System.Globalization;
 using Egorik.Core.Commands;
 using Egorik.Core.Platform;
+using Egorik.Core.Commands.Voice;
 
 namespace Egorik.Infrastructure.Commands;
 
-public sealed class DateTimeCommand(IClock clock) : IAssistantCommand
+public sealed class DateTimeCommand(IClock clock) : IAssistantCommand, IVoiceDefinitionProvider
 {
     private static readonly string[] TimePhrases = ["который час", "сколько времени", "текущее время"];
     private static readonly string[] DatePhrases = ["какое сегодня число", "какая сегодня дата", "сегодняшняя дата"];
+
+    public IEnumerable<VoiceBinding> GetVoiceDefinitions()
+    {
+        yield return VoiceBinding.Fixed(this, "system.time", TimePhrases, CommandMatch.Create(0.98, ("kind", "time")));
+        yield return VoiceBinding.Fixed(this, "system.date", DatePhrases, CommandMatch.Create(0.98, ("kind", "date")));
+    }
 
     public CommandDescriptor Descriptor { get; } = new(
         "system.datetime",

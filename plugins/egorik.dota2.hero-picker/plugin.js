@@ -1,17 +1,7 @@
 "use strict";
 
 const heroes = JSON.parse(data_heroes);
-const prefixes = [
-  "пикни героя",
-  "выбери героя",
-  "возьми героя",
-  "запикай героя",
-  "пик героя",
-  "пикни",
-  "выбери",
-  "возьми",
-  "запикай"
-];
+const prefixes = JSON.parse(egorik_voice).commands.find(c => c.id === "hero.pick").phrases;
 
 function normalize(value) {
   return value

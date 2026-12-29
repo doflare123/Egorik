@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Egorik.Core.Commands;
+using Egorik.Core.Commands.Voice;
 using Egorik.Core.Configuration;
 using Egorik.Core.Plugins;
 using Jint;
@@ -9,7 +10,7 @@ using Jint.Runtime;
 
 namespace Egorik.Infrastructure.Plugins;
 
-public sealed class JavaScriptPluginCommand : IAssistantCommand
+public sealed class JavaScriptPluginCommand : IAssistantCommand, IVoiceDefinitionProvider
 {
     private const string PluginArgument = "__plugin";
     private const string PayloadArgument = "__payload";
@@ -33,6 +34,47 @@ public sealed class JavaScriptPluginCommand : IAssistantCommand
         "Команда JavaScript-плагина",
         "Выполняет изолированный код плагина через выданные capability.",
         CommandRisk.Medium);
+
+    public IEnumerable<VoiceBinding> GetVoiceDefinitions()
+    {
+        foreach (var plugin in EnabledPlugins())
+        {
+            foreach (var action in plugin.Manifest.Voice?.Commands ?? [])
+            {
+                bool Available()
+                {
+                    if (!EnabledPlugins().Contains(plugin) || !JsonPluginCatalog.Owns(plugin.Manifest, action.Capability) ||
+                        !_handlers.TryGetValue(action.Capability, out var handler) || handler.Risk > CommandRisk.Medium ||
+                        !handler.SupportsCommand(plugin.Manifest.Id, "javascript"))
+                    {
+                        return false;
+                    }
+
+                    try
+                    {
+                        ReadAndVerifyPackage(plugin);
+                        return true;
+                    }
+                    catch (Exception exception) when (IsScriptFailure(exception))
+                    {
+                        return false;
+                    }
+                }
+
+                if (action.Id == "hero.pick" && action.Argument.Name == "hero" &&
+                    plugin.VoiceDictionaries?.GetValueOrDefault(action.Argument.DictionaryId) is { } dictionary &&
+                    Available())
+                {
+                    yield return new VoiceBinding(new(plugin.Manifest.Id, action.Id, [.. action.Phrases],
+                        action.Argument with { DictionaryId = dictionary.Id }), this,
+                        id => dictionary.Entries.Any(e => e.Id == id) ? CommandMatch.Create(0.995,
+                            (PluginArgument, plugin.Manifest.Id), ("__fingerprint", plugin.Fingerprint),
+                            (PayloadArgument, JsonSerializer.Serialize(new { heroId = id }))) : null,
+                        dictionary, Available);
+                }
+            }
+        }
+    }
 
     public ValueTask<CommandMatch?> MatchAsync(
         string normalizedText,
@@ -123,7 +165,7 @@ public sealed class JavaScriptPluginCommand : IAssistantCommand
                 value.Length > 80 || entityId.Length > 80 || (entityName?.Length ?? 0) > 80 ||
                 !plugin.Manifest.Permissions.Contains(capability, StringComparer.Ordinal) ||
                 !_handlers.TryGetValue(capability, out var handler) ||
-                handler.Risk > CommandRisk.Medium)
+                handler.Risk > CommandRisk.Medium || !handler.SupportsCommand(plugin.Manifest.Id, "javascript"))
             {
                 return CommandResult.Failure(
                     "Запрошенное действие не разрешено этому плагину.",
@@ -177,6 +219,11 @@ public sealed class JavaScriptPluginCommand : IAssistantCommand
             engine.SetValue($"data_{name}", DecodeText(packageFiles[pair.Value]));
         }
 
+        if (plugin.Manifest.Voice is { } voice)
+        {
+            engine.SetValue("egorik_voice", JsonSerializer.Serialize(voice, VoiceCatalogSnapshot.JsonOptions));
+        }
+
         engine.Execute(DecodeText(packageFiles[plugin.EntryPointPath!]));
         var value = engine.Invoke(function, arguments.Cast<object>().ToArray());
         if (value.IsNull() || value.IsUndefined())
@@ -208,7 +255,7 @@ public sealed class JavaScriptPluginCommand : IAssistantCommand
         foreach (var path in paths)
         {
             var file = new FileInfo(path);
-            if (!file.Exists || file.LinkTarget is not null)
+            if (!file.Exists || file.LinkTarget is not null || file.Length is <= 0 or > 512 * 1024)
             {
                 throw new InvalidDataException("Файл плагина удалён или заменён ссылкой.");
             }

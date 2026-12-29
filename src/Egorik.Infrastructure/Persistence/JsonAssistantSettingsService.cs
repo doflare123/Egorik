@@ -1,11 +1,14 @@
 using System.Text.Json;
+using Egorik.Core.Commands.Voice;
 using Egorik.Core.Configuration;
 
 namespace Egorik.Infrastructure.Persistence;
 
 public sealed class JsonAssistantSettingsService(ApplicationDataPaths paths)
-    : IAssistantSettingsService
+    : IAssistantSettingsService, IVoiceChangeSource
 {
+    public event Action? Changed;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -19,21 +22,32 @@ public sealed class JsonAssistantSettingsService(ApplicationDataPaths paths)
         if (!File.Exists(paths.SettingsFile))
         {
             Current = CreateDefaults();
+            await SaveAsync(cancellationToken);
             return;
         }
 
-        await using var stream = File.OpenRead(paths.SettingsFile);
-        Current = await JsonSerializer.DeserializeAsync<AssistantSettings>(
-                      stream,
-                      JsonOptions,
-                      cancellationToken)
-                  ?? CreateDefaults();
-
+        await using (var stream = File.OpenRead(paths.SettingsFile))
+        {
+            Current = await JsonSerializer.DeserializeAsync<AssistantSettings>(
+                          stream,
+                          JsonOptions,
+                          cancellationToken)
+                      ?? CreateDefaults();
+        }
         ApplyMissingDefaults(Current);
+        if (Current.EnsureVoiceIds())
+        {
+            await SaveAsync(cancellationToken);
+        }
+        else
+        {
+            Changed?.Invoke();
+        }
     }
 
     public async ValueTask SaveAsync(CancellationToken cancellationToken = default)
     {
+        Current.EnsureVoiceIds();
         Directory.CreateDirectory(paths.RootDirectory);
         var temporaryFile = paths.SettingsFile + ".tmp";
 
@@ -47,12 +61,14 @@ public sealed class JsonAssistantSettingsService(ApplicationDataPaths paths)
         }
 
         File.Move(temporaryFile, paths.SettingsFile, true);
+        Changed?.Invoke();
     }
 
     private static AssistantSettings CreateDefaults()
     {
         var settings = new AssistantSettings();
         ApplyMissingDefaults(settings);
+        settings.EnsureVoiceIds();
         return settings;
     }
 
@@ -78,6 +94,12 @@ public sealed class JsonAssistantSettingsService(ApplicationDataPaths paths)
         settings.Sites = new Dictionary<string, string>(
             settings.Sites ?? [],
             StringComparer.OrdinalIgnoreCase);
+        settings.ApplicationIds = new(settings.ApplicationIds ?? [], StringComparer.OrdinalIgnoreCase);
+        settings.SiteIds = new(settings.SiteIds ?? [], StringComparer.OrdinalIgnoreCase);
+        settings.VoiceAliases ??= [];
+        settings.VoicePhrases ??= [];
+        settings.VoiceAliases.RemoveWhere(a => a is null);
+        settings.VoicePhrases.RemoveWhere(p => p is null);
         settings.Documents = new Dictionary<string, string>(
             settings.Documents ?? [],
             StringComparer.OrdinalIgnoreCase);

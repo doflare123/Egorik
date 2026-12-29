@@ -200,12 +200,14 @@ public sealed partial class DesktopDotaHeroPicker :
             $"Герой «{heroSearchText}» выбран в Dota 2.");
     }
 
+    public bool SupportsCommand(string pluginId, string commandId) =>
+        pluginId == DotaHeroPickerPluginId && commandId is "pick_hero" or "javascript";
+
     public async ValueTask<CommandResult> ExecuteAsync(
         PluginCapabilityRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (!string.Equals(request.PluginId, DotaHeroPickerPluginId, StringComparison.Ordinal) ||
-            request.CommandId is not ("pick_hero" or "javascript"))
+        if (!SupportsCommand(request.PluginId, request.CommandId))
         {
             return CommandResult.Failure(
                 "Capability Dota 2 отклонила неизвестный источник команды.",

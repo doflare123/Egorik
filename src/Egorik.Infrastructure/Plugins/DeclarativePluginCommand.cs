@@ -1,10 +1,11 @@
 using Egorik.Core.Commands;
+using Egorik.Core.Commands.Voice;
 using Egorik.Core.Configuration;
 using Egorik.Core.Plugins;
 
 namespace Egorik.Infrastructure.Plugins;
 
-public sealed class DeclarativePluginCommand : IAssistantCommand
+public sealed class DeclarativePluginCommand : IAssistantCommand, IVoiceDefinitionProvider
 {
     private readonly IPluginCatalog _catalog;
     private readonly IAssistantSettingsService _settings;
@@ -28,41 +29,48 @@ public sealed class DeclarativePluginCommand : IAssistantCommand
         "Выполняет декларативную команду через зарегистрированную capability.",
         CommandRisk.Medium);
 
-    public ValueTask<CommandMatch?> MatchAsync(
-        string normalizedText,
-        CancellationToken cancellationToken = default)
+    public IEnumerable<VoiceBinding> GetVoiceDefinitions()
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        foreach (var plugin in _catalog.Plugins)
+        foreach (var plugin in _catalog.Plugins.Where(p => !p.IsScriptPlugin))
         {
-            if (!_settings.Current.EnabledPlugins.Contains(plugin.Manifest.Id))
-            {
-                continue;
-            }
-
             foreach (var command in plugin.Commands)
             {
-                foreach (var prefix in command.Manifest.Prefixes
-                             .OrderByDescending(value => value.Length))
+                var manifest = command.Manifest;
+                bool Available() => _settings.Current.EnabledPlugins.Contains(plugin.Manifest.Id) &&
+                    JsonPluginCatalog.Owns(plugin.Manifest, manifest.Capability) &&
+                    _handlers.TryGetValue(manifest.Capability, out var handler) && handler.Risk <= CommandRisk.Medium &&
+                    handler.SupportsCommand(plugin.Manifest.Id, manifest.Id);
+                if (Available() && command.Dictionary is { } dictionary &&
+                    manifest.Prefixes.All(VoiceCatalogSnapshot.IsSpoken) &&
+                    dictionary.Entries.All(e => VoiceCatalogSnapshot.IsSpoken(e.Name) && e.Aliases.All(VoiceCatalogSnapshot.IsSpoken)))
                 {
-                    if (!normalizedText.StartsWith(prefix + " ", StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
+                    yield return new VoiceBinding(new(plugin.Manifest.Id, manifest.Id, [.. manifest.Prefixes],
+                        new(manifest.EntityArgument, "entity", dictionary.Id)), this,
+                        id => command.Entities.Any(e => e.Id == id) ? CreateMatch(plugin, manifest, id!) : null,
+                        dictionary, Available);
+                }
+            }
+        }
+    }
 
-                    var spokenEntity = normalizedText[(prefix.Length + 1)..].Trim();
-                    var entity = MatchEntity(command.Entities, spokenEntity);
-                    if (entity is null)
-                    {
-                        continue;
-                    }
+    private static CommandMatch CreateMatch(LoadedAssistantPlugin plugin, PluginCommandManifest command, string id) =>
+        CommandMatch.Create(0.995, ("plugin", plugin.Manifest.Id), ("command", command.Id),
+            ("capability", command.Capability), ("entity", id));
 
-                    return ValueTask.FromResult<CommandMatch?>(CommandMatch.Create(
-                        0.995,
-                        ("plugin", plugin.Manifest.Id),
-                        ("command", command.Manifest.Id),
-                        ("capability", command.Manifest.Capability),
-                        ("entity", entity.Id)));
+    public ValueTask<CommandMatch?> MatchAsync(string normalizedText, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        foreach (var plugin in _catalog.Plugins.Where(p => !p.IsScriptPlugin && _settings.Current.EnabledPlugins.Contains(p.Manifest.Id)))
+        {
+            foreach (var command in plugin.Commands)
+            {
+                foreach (var prefix in command.Manifest.Prefixes.OrderByDescending(value => value.Length))
+                {
+                    if (normalizedText.StartsWith(prefix + " ", StringComparison.Ordinal) &&
+                        command.Dictionary?.Find(normalizedText[(prefix.Length + 1)..]) is { } id)
+                    {
+                        return ValueTask.FromResult<CommandMatch?>(CreateMatch(plugin, command.Manifest, id));
+                    }
                 }
             }
         }
@@ -95,7 +103,7 @@ public sealed class DeclarativePluginCommand : IAssistantCommand
             string.Equals(candidate.Id, entityId, StringComparison.Ordinal));
         if (plugin is null || command is null || entity is null ||
             !string.Equals(command.Manifest.Capability, capability, StringComparison.Ordinal) ||
-            !plugin.Manifest.Permissions.Contains(capability, StringComparer.Ordinal))
+            !JsonPluginCatalog.Owns(plugin.Manifest, capability))
         {
             return CommandResult.Failure(
                 "Декларативная команда плагина не прошла повторную проверку.",
@@ -103,7 +111,7 @@ public sealed class DeclarativePluginCommand : IAssistantCommand
         }
 
         if (!_handlers.TryGetValue(capability, out var handler) ||
-            handler.Risk > CommandRisk.Medium)
+            handler.Risk > CommandRisk.Medium || !handler.SupportsCommand(pluginId, commandId))
         {
             return CommandResult.Failure(
                 "Для capability плагина нет разрешённого локального обработчика.",
@@ -118,20 +126,5 @@ public sealed class DeclarativePluginCommand : IAssistantCommand
                 entity.Name,
                 entity.Value),
             cancellationToken);
-    }
-
-    private static PluginEntity? MatchEntity(
-        IReadOnlyList<PluginEntity> entities,
-        string spokenEntity)
-    {
-        var normalized = TextNormalizer.Normalize(spokenEntity);
-        var exact = entities.Where(entity =>
-                entity.Aliases.Append(entity.Name).Any(alias =>
-                    string.Equals(
-                        TextNormalizer.Normalize(alias),
-                        normalized,
-                        StringComparison.Ordinal)))
-            .ToArray();
-        return exact.Length == 1 ? exact[0] : null;
     }
 }
